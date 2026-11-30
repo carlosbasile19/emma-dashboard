@@ -40,7 +40,12 @@ export function Skeleton({ variant }: { variant: SkeletonVariant }) {
               <Block key={i} className="h-[128px]" />
             ))}
           </div>
-          <Block className="h-[280px] rounded-[16px]" />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Block key={i} className="h-[320px] rounded-[16px]" />
+            ))}
+          </div>
+          <Block className="mt-4 h-[280px] rounded-[16px]" />
         </div>
       );
     case "charts":

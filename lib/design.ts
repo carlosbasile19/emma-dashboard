@@ -119,7 +119,9 @@ export const NAV_ITEMS: NavItem[] = [
   // rollback seam, matching how campaigns/design are staged.
   { key: "funnel", label: "Funnel", href: "/dashboard/funnel", group: "Analytics", hidden: true },
   { key: "calendar", label: "Calendar", href: "/dashboard/calendar", group: "Analytics" },
-  { key: "outcomes", label: "Outcomes", href: "/dashboard/outcomes", group: "Analytics" },
+  // The charts live on Overview. The route redirects so old links still open
+  // the same date range.
+  { key: "outcomes", label: "Outcomes", href: "/dashboard/outcomes", group: "Analytics", hidden: true },
   { key: "agents", label: "Agents", href: "/dashboard/agents", group: "Performance" },
   { key: "campaigns", label: "Campaigns", href: "/dashboard/campaigns", group: "Performance", hidden: true },
   { key: "leads", label: "Leads", href: "/dashboard/leads", group: "Records" },

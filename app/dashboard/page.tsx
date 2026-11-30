@@ -1,4 +1,5 @@
 import { TalkToEmma } from "@/components/dashboard/brief/BriefEmma";
+import { OutcomesPanel } from "@/components/dashboard/outcomes/OutcomesPanel";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/states/EmptyState";
@@ -8,6 +9,7 @@ import { getWorkspace } from "@/lib/auth";
 import { EMPTY_COPY, ERROR_COPY, RANGE_LABELS } from "@/lib/copy";
 import { DEFAULT_TZ, parseRange, prevPeriod, rangeToPeriod } from "@/lib/filters";
 import { centsToMoney, num, pct } from "@/lib/format";
+import { hasOutcomeBreakdown } from "@/lib/outcomes";
 import {
   fetchCampaigns,
   fetchLeads,
@@ -48,8 +50,10 @@ export default async function OverviewPage({ searchParams }: { searchParams: SP 
   const k = ov.kpis;
   // Stage counts still feed the has-any-data check even though the stage card is gone.
   const stageTotal = LEAD_STATUSES.reduce((a, key) => a + (k.leads_by_stage[key] ?? 0), 0);
+  const outcomesData = outcomesRes?.data ?? null;
+  const outcomesReady = outcomesData ? hasOutcomeBreakdown(outcomesData) : false;
 
-  if (k.leads_total === 0 && k.calls_total === 0 && stageTotal === 0) {
+  if (k.leads_total === 0 && k.calls_total === 0 && stageTotal === 0 && !outcomesReady) {
     return <EmptyState copy={EMPTY_COPY.overview} />;
   }
 
@@ -124,6 +128,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: SP 
         ))}
       </div>
 
+      <OutcomesPanel
+        data={outcomesData}
+        rangeLabel={rangeLabel}
+        freshness={outcomesRes?.freshness}
+      />
     </>
   );
 }

@@ -18,6 +18,7 @@
     "test:calendar": "tsx scripts/calendar-selftest.ts",
     "test:threads": "tsx scripts/threads-selftest.ts",
     "test:besttimes": "tsx scripts/best-times-selftest.ts",
+    "test:outcomes": "tsx scripts/outcomes-selftest.ts",
     "test:crawl": "tsx scripts/crawl-selftest.ts",
     "test:leadsearch": "tsx scripts/leads-search-selftest.ts",
     "test:logsearch": "tsx scripts/log-search-selftest.ts",
