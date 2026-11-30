@@ -11,6 +11,15 @@ function isPublic(path: string): boolean {
 
 // Refreshes the Supabase session cookie on every request and gates dashboard routes.
 export async function updateSession(request: NextRequest) {
+  // Outcomes moved onto Overview. Do this before auth so a bookmark still
+  // keeps its range and campaign query if the session check is slow.
+  const path = request.nextUrl.pathname;
+  if (path === "/dashboard/outcomes" || path.startsWith("/dashboard/outcomes/")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/dashboard";
+    return NextResponse.redirect(url);
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -39,7 +48,6 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const path = request.nextUrl.pathname;
   const isLanding = path === "/"; // public marketing page
 
   // Unauthenticated → bounce protected routes to /login (landing + /login + /auth stay open).
