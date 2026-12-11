@@ -2,29 +2,10 @@
 // components so the wording — which is the safety-critical part of this feature — is unit
 // testable. See scripts/dnc-selftest.ts.
 
-import { num } from "@/lib/format";
 import type { Lead } from "@/lib/types";
 
 /** Every write failure the server action can report. */
 export type DoNotContactError = "forbidden" | "not_found" | "rate_limited" | "failed";
-
-/**
- * The blast-radius line shown after a successful stop. `cancelled_runs` comes from the server
- * and cannot be predicted locally, which is why the toggle never moves before the response.
- *
- * 0 is a normal, meaningful outcome — the lead had nothing running, or already carried the
- * flag (the endpoint is idempotent, so a retry or double-click reports 0). Saying "0
- * automations cancelled" would read like a failure, so that case gets its own sentence.
- */
-export function cancelledLine(cancelledRuns: number): string {
-  // Guard the non-finite/negative cases too: this is server-supplied and feeds a claim about
-  // what was destroyed, so it must never render "NaN automations cancelled".
-  if (!Number.isFinite(cancelledRuns) || cancelledRuns <= 0) {
-    return "No automations were running for this lead.";
-  }
-  const n = Math.floor(cancelledRuns);
-  return `${num(n)} running automation${n === 1 ? "" : "s"} cancelled.`;
-}
 
 export const ERROR_COPY: Record<DoNotContactError, string> = {
   forbidden: "This API key can’t change contact settings — it needs the dashboard:notes scope.",
@@ -36,6 +17,56 @@ export const ERROR_COPY: Record<DoNotContactError, string> = {
 /** Retrying is pointless when the key lacks the scope or the lead is gone. */
 export function isRetryable(error: DoNotContactError): boolean {
   return error === "rate_limited" || error === "failed";
+}
+
+/** Success copy for one direction. The lead's name is a separate field so the dialog can emphasize it. */
+export interface ContactOutcomeCopy {
+  title: string;
+  /** Detail text before the lead's name. The whole detail, when `name` is null. */
+  beforeName: string;
+  /** Lead name inside the detail paragraph, or null when the name is only in the title. */
+  name: string | null;
+  afterName: string;
+}
+
+/**
+ * Confirmation after the write. `stopped` is the value now stored — true means do-not-contact
+ * is on. Wording is fixed (no run count): the dialog must say what will happen to this lead,
+ * in the same words for a lead who had nothing scheduled and one who had a dozen follow-ups.
+ */
+export function contactOutcomeCopy(stopped: boolean, leadName: string): ContactOutcomeCopy {
+  if (stopped) {
+    return {
+      title: `${leadName} won’t be contacted`,
+      beforeName: "Emma has stopped all calls, texts and emails to ",
+      name: leadName,
+      afterName:
+        ", and any follow-ups that were scheduled have been cancelled. You can turn contact back on from this lead’s page at any time.",
+    };
+  }
+  return {
+    title: `Emma can contact ${leadName} again`,
+    beforeName:
+      "New calls, texts and emails can go out from now on. Follow-ups cancelled earlier won’t restart on their own. Start them again from this lead’s page if you want them running.",
+    name: null,
+    afterName: "",
+  };
+}
+
+/**
+ * Which confirmation to show.
+ *
+ * Callers set the lead's flag to the server's new value inside `onResult` while the dialog
+ * is still open. Reading `!current` after that describes the opposite action — a stop renders
+ * "contact resumed". Prefer the boolean the server stored. When the response omits one, use
+ * the direction the dialog was opened to apply, which is captured once and does not follow
+ * later updates to `current`.
+ */
+export function outcomeStopped(
+  serverDoNotContact: boolean | undefined,
+  requestedStop: boolean,
+): boolean {
+  return typeof serverDoNotContact === "boolean" ? serverDoNotContact : requestedStop;
 }
 
 /**
