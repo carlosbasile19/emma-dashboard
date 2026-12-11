@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { cancelledLine, ERROR_COPY, isRetryable, isStopped } from "../lib/do-not-contact";
+import {
+  contactOutcomeCopy,
+  ERROR_COPY,
+  isRetryable,
+  isStopped,
+  outcomeStopped,
+  type ContactOutcomeCopy,
+} from "../lib/do-not-contact";
 import type { Lead } from "../lib/types";
 
 function lead(over: Partial<Lead> = {}): Lead {
@@ -14,25 +21,39 @@ function lead(over: Partial<Lead> = {}): Lead {
   } as Lead;
 }
 
-// ---- cancelledLine: the blast-radius claim ----
-// The whole point of surfacing cancelled_runs is that the user sees what the write destroyed,
-// so the singular/plural and the zero case have to be exact.
-assert.equal(cancelledLine(3), "3 running automations cancelled.");
-assert.equal(cancelledLine(1), "1 running automation cancelled.");
-assert.equal(cancelledLine(12), "12 running automations cancelled.");
+// ---- Success copy matches the action, in the words the dialog shows ----
+// Joining title + detail with ". " is the paragraph a reader gets: the title is the first
+// sentence, the detail is the rest. Both directions are fixed sentences — no run count.
+function outcomeParagraph(copy: ContactOutcomeCopy): string {
+  return `${copy.title}. ${copy.beforeName}${copy.name ?? ""}${copy.afterName}`;
+}
 
-// 0 is the idempotent re-send and the nothing-was-running case. It must NOT read as a failure
-// or as "0 automations cancelled".
-assert.equal(cancelledLine(0), "No automations were running for this lead.");
+const STOP_OUTCOME =
+  "Luca Aitken won’t be contacted. Emma has stopped all calls, texts and emails to Luca Aitken, " +
+  "and any follow-ups that were scheduled have been cancelled. You can turn contact back on " +
+  "from this lead’s page at any time.";
+const RESUME_OUTCOME =
+  "Emma can contact Luca Aitken again. New calls, texts and emails can go out from now on. " +
+  "Follow-ups cancelled earlier won’t restart on their own. Start them again from this lead’s " +
+  "page if you want them running.";
 
-// Server-supplied number feeding a destructive claim — never render NaN/Infinity/negatives.
-assert.equal(cancelledLine(-1), "No automations were running for this lead.");
-assert.equal(cancelledLine(NaN), "No automations were running for this lead.");
-assert.equal(cancelledLine(Infinity), "No automations were running for this lead.");
-assert.ok(!cancelledLine(2.7).includes("2.7"), "fractional counts must not leak into copy");
+assert.equal(outcomeParagraph(contactOutcomeCopy(true, "Luca Aitken")), STOP_OUTCOME);
+assert.equal(outcomeParagraph(contactOutcomeCopy(false, "Luca Aitken")), RESUME_OUTCOME);
+// The name is a separate field only when the detail mentions it, so the dialog can emphasize it.
+assert.equal(contactOutcomeCopy(true, "Luca Aitken").name, "Luca Aitken");
+assert.equal(contactOutcomeCopy(false, "Luca Aitken").name, null);
+// The two confirmations must not be interchangeable.
+assert.ok(!STOP_OUTCOME.includes("can contact"));
+assert.ok(!RESUME_OUTCOME.includes("won’t be contacted"));
 
-// Large counts go through the shared thousands formatter like every other number in the UI.
-assert.equal(cancelledLine(1234), "1,234 running automations cancelled.");
+// ---- Which confirmation, once the parent has already applied the server flag ----
+// A successful stop sets current=true while the dialog is still open, so `!current` is now
+// false. Preferring the stored value keeps the stop confirmation; falling back to the
+// direction captured at open covers a response that omitted the flag.
+assert.equal(outcomeStopped(true, false), true);
+assert.equal(outcomeStopped(false, true), false);
+assert.equal(outcomeStopped(undefined, true), true);
+assert.equal(outcomeStopped(undefined, false), false);
 
 // ---- Confirm copy must actually warn ----
 // The confirm text is the only thing standing between a click and every outbound channel

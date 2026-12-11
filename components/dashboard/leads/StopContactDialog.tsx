@@ -6,7 +6,12 @@ import {
   setDoNotContact,
   type DoNotContactActionResult,
 } from "@/app/dashboard/leads/actions";
-import { cancelledLine, ERROR_COPY, isRetryable } from "@/lib/do-not-contact";
+import {
+  contactOutcomeCopy,
+  ERROR_COPY,
+  isRetryable,
+  outcomeStopped,
+} from "@/lib/do-not-contact";
 import { useScrollLock } from "@/lib/useScrollLock";
 
 /**
@@ -16,8 +21,10 @@ import { useScrollLock } from "@/lib/useScrollLock";
  * clicking rather than after.
  *
  * The toggle is never flipped optimistically — `onResult` fires only once the server has
- * answered, because the cancelled-automation count in the success line comes from that response
- * and nothing local can predict it.
+ * answered. Callers then update `current` to that stored value while this dialog is still
+ * showing the result, so the direction is captured when the dialog opens and the confirmation
+ * follows the value the server stored. Re-reading `!current` here would describe the opposite
+ * action (a stop would say contact had resumed).
  */
 export function StopContactDialog({
   leadId,
@@ -34,7 +41,9 @@ export function StopContactDialog({
   /** Fires after every completed attempt — check `.ok`. Callers latch `forbidden` from here. */
   onResult: (result: DoNotContactActionResult) => void;
 }) {
-  const next = !current;
+  // Frozen at open. `current` flips as soon as the write succeeds, while this dialog is still
+  // up; deriving the action from the live prop would confirm the opposite of what was just done.
+  const [stopping] = useState(() => !current);
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<DoNotContactActionResult | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -60,16 +69,20 @@ export function StopContactDialog({
   const apply = async () => {
     if (pending) return;
     setPending(true);
-    const r = await setDoNotContact(leadId, next);
+    const r = await setDoNotContact(leadId, stopping);
     setPending(false);
     setResult(r);
     // Report immediately so a success settles the row/toggle behind the dialog while the user
-    // reads the count, and so a `forbidden` verdict can be latched — the scope is a property of
-    // the key, not of this lead, so every other control should stand down too.
+    // reads the confirmation, and so a `forbidden` verdict can be latched — the scope is a
+    // property of the key, not of this lead, so every other control should stand down too.
     onResult(r);
   };
 
   const done = result?.ok === true;
+  // Before a successful write, this is the action the user is confirming. After one, it is the
+  // flag the server stored — which can differ from `!current` once the parent has applied it.
+  const showStopped = outcomeStopped(done ? result?.doNotContact : undefined, stopping);
+  const outcome = contactOutcomeCopy(showStopped, leadLabel);
 
   return createPortal(
     <div
@@ -90,29 +103,24 @@ export function StopContactDialog({
             <div className="mb-3 flex items-center gap-2.5">
               <span
                 className={`flex h-8 w-8 flex-none items-center justify-center rounded-full ${
-                  next ? "bg-ink/8 text-ink" : "bg-success/12 text-success"
+                  showStopped ? "bg-ink/8 text-ink" : "bg-success/12 text-success"
                 }`}
               >
-                {next ? <StopIcon size={15} /> : <CheckIcon size={15} />}
+                {showStopped ? <StopIcon size={15} /> : <CheckIcon size={15} />}
               </span>
               <h3 id="stop-contact-title" className="m-0 text-[17px] font-bold tracking-[-0.01em]">
-                {next ? "Contact stopped" : "Contact resumed"}
+                {outcome.title}
               </h3>
             </div>
             <p className="m-0 text-[13.5px] leading-[1.55] text-muted">
-              {next ? (
-                <>
-                  Emma will no longer call, text or DM{" "}
-                  <span className="font-medium text-ink">{leadLabel}</span>.{" "}
-                  {cancelledLine(result?.cancelledRuns ?? 0)}
-                </>
-              ) : (
-                <>
-                  Emma can contact <span className="font-medium text-ink">{leadLabel}</span>{" "}
-                  again. Automations cancelled earlier stay cancelled — start them again if you
-                  want them running.
-                </>
-              )}
+              {/* Array, not sibling JSX: a newline between the name and the comma becomes a space. */}
+              {outcome.name
+                ? [
+                    outcome.beforeName,
+                    <span key="name" className="font-medium text-ink">{outcome.name}</span>,
+                    outcome.afterName,
+                  ]
+                : outcome.beforeName}
             </p>
             <div className="mt-5 flex justify-end">
               <button
@@ -129,17 +137,17 @@ export function StopContactDialog({
             <div className="mb-3 flex items-center gap-2.5">
               <span
                 className={`flex h-8 w-8 flex-none items-center justify-center rounded-full ${
-                  next ? "bg-danger/10 text-danger" : "bg-violet/10 text-violet"
+                  showStopped ? "bg-danger/10 text-danger" : "bg-violet/10 text-violet"
                 }`}
               >
-                {next ? <StopIcon size={15} /> : <CheckIcon size={15} />}
+                {showStopped ? <StopIcon size={15} /> : <CheckIcon size={15} />}
               </span>
               <h3 id="stop-contact-title" className="m-0 text-[17px] font-bold tracking-[-0.01em]">
-                {next ? "Stop contacting this lead?" : "Allow contact again?"}
+                {showStopped ? "Stop contacting this lead?" : "Allow contact again?"}
               </h3>
             </div>
 
-            {next ? (
+            {showStopped ? (
               <div className="text-[13.5px] leading-[1.55] text-muted">
                 <p className="m-0">
                   Emma will stop calling, texting and DMing{" "}
@@ -185,14 +193,14 @@ export function StopContactDialog({
                 onClick={apply}
                 disabled={pending || (result?.error != null && !isRetryable(result.error))}
                 className={`cursor-pointer rounded-[10px] px-4 py-[9px] text-[13px] font-medium text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                  next ? "bg-danger hover:brightness-[0.94]" : "bg-violet hover:bg-[#5d3df0]"
+                  showStopped ? "bg-danger hover:brightness-[0.94]" : "bg-violet hover:bg-[#5d3df0]"
                 }`}
               >
                 {pending
-                  ? next
+                  ? showStopped
                     ? "Stopping…"
                     : "Resuming…"
-                  : next
+                  : showStopped
                     ? "Stop contacting"
                     : "Allow contact"}
               </button>
